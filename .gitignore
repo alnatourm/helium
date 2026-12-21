@@ -1,0 +1,10 @@
+# Python / training artifacts
+__pycache__/
+*.pyc
+.venv/
+training/helium-lora-out/
+training/helium-onnx/
+
+# OS / editor files
+.DS_Store
+Thumbs.db

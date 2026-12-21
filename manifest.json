@@ -1,0 +1,19 @@
+{
+  "name": "Helium AI — Local Skill Assistant",
+  "short_name": "Helium",
+  "description": "Small, general-purpose local AI assistant with modular skills that runs on CPU, mobile, and web without a GPU.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F5F4F0",
+  "theme_color": "#0F6B75",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
