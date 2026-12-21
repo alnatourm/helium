@@ -1,5 +1,5 @@
 :root {
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'Noto Sans Arabic', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* Light — Warm paper alabaster + Helium mineral teal */
@@ -756,7 +756,8 @@ pre,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   font-size: 11.5px;
   color: var(--ink-muted);
   padding-right: 4px;
@@ -766,6 +767,129 @@ pre,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
+  min-width: 140px;
+}
+
+.voice-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.voice-lang-select {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.voice-lang-select:hover {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
+.voice-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.voice-toggle-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.voice-toggle-btn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-soft-ink);
+  border-color: transparent;
+}
+
+.voice-toggle-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.mic-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mic-btn.listening {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: var(--danger);
+  animation: pulse-mic 1.3s ease-out infinite;
+}
+
+@keyframes pulse-mic {
+  0% { box-shadow: 0 0 0 0 rgba(180, 60, 60, 0.45); }
+  70% { box-shadow: 0 0 0 10px rgba(180, 60, 60, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(180, 60, 60, 0); }
+}
+
+.mic-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.speak-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  background: transparent;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.speak-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent-soft-ink);
+}
+
+.speak-btn.speaking {
+  background: var(--accent-soft);
+  color: var(--accent-soft-ink);
+}
+
+.speak-btn svg {
+  width: 12px;
+  height: 12px;
 }
 
 .stop-btn {

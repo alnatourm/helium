@@ -1,5 +1,6 @@
 import {
   createSkillEngine,
+  isArabic,
   parseSkillMarkdown,
   exportSkillMarkdown,
 } from './skills.js';
@@ -40,6 +41,8 @@ const MODEL_PRESETS = [
 ];
 
 const THEME_KEY = 'helium.theme.v1';
+const VOICE_LANG_KEY = 'helium.voice.lang.v1';
+const AUTO_SPEAK_KEY = 'helium.voice.autospeak.v1';
 
 const state = {
   view: 'chat',
@@ -52,6 +55,11 @@ const state = {
   worker: null,
   skillEngine: createSkillEngine(),
   toastTimer: null,
+  voiceLang: 'ar-JO',
+  autoSpeak: false,
+  listening: false,
+  recognition: null,
+  speakingMsgId: null,
 };
 
 // DOM References
@@ -78,9 +86,13 @@ const els = {
   messageList: $('message-list'),
   composerForm: $('composer-form'),
   composerInput: $('composer-input'),
+  micBtn: $('mic-btn'),
   sendBtn: $('send-btn'),
   stopBtn: $('stop-btn'),
   composerHint: $('composer-hint'),
+  voiceLangSelect: $('voice-lang-select'),
+  autoSpeakBtn: $('auto-speak-btn'),
+  autoSpeakLabel: $('auto-speak-label'),
 
   skillGrid: $('skill-grid'),
   openSkillModalBtn: $('open-skill-modal-btn'),
@@ -158,6 +170,189 @@ function initTheme() {
     applyTheme('dark');
   } else {
     applyTheme('light');
+  }
+}
+
+// Voice Input (STT) & Voice Output (TTS)
+function getSpeechRecognitionCtor() {
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
+function getEffectiveVoiceLang() {
+  if (state.voiceLang === 'auto') {
+    return navigator.language || 'en-US';
+  }
+  return state.voiceLang || 'ar-JO';
+}
+
+function stripMarkdownForSpeech(text) {
+  return String(text || '')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/^[-*]\s+/gm, '')
+    .replace(/\n+/g, '. ')
+    .trim();
+}
+
+function pickSpeechVoice(langTag, textIsArabic) {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  if (!voices.length) return null;
+
+  const target = (textIsArabic ? (langTag.startsWith('ar') ? langTag : 'ar') : (langTag.startsWith('en') ? langTag : 'en')).toLowerCase();
+  const base = target.split('-')[0];
+
+  return (
+    voices.find((v) => v.lang.toLowerCase() === target) ||
+    voices.find((v) => v.lang.toLowerCase().startsWith(base)) ||
+    null
+  );
+}
+
+function stopSpeaking() {
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+  if (state.speakingMsgId !== null) {
+    state.speakingMsgId = null;
+    renderMessages();
+  }
+}
+
+function speakText(text, msgId = null) {
+  if (!('speechSynthesis' in window)) {
+    showToast('Voice output is not supported in this browser.');
+    return;
+  }
+  const clean = stripMarkdownForSpeech(text);
+  if (!clean) return;
+
+  // Toggle off if already speaking this exact message
+  if (msgId && state.speakingMsgId === msgId) {
+    stopSpeaking();
+    return;
+  }
+
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(clean);
+  const textIsArabic = isArabic(clean);
+  const preferredLang = textIsArabic
+    ? (state.voiceLang.startsWith('ar') ? state.voiceLang : 'ar-SA')
+    : (state.voiceLang.startsWith('en') ? state.voiceLang : 'en-US');
+
+  utterance.lang = preferredLang;
+  const voice = pickSpeechVoice(preferredLang, textIsArabic);
+  if (voice) utterance.voice = voice;
+  utterance.rate = 1;
+
+  state.speakingMsgId = msgId;
+  utterance.onend = () => {
+    if (state.speakingMsgId === msgId) {
+      state.speakingMsgId = null;
+      renderMessages();
+    }
+  };
+  utterance.onerror = () => {
+    if (state.speakingMsgId === msgId) {
+      state.speakingMsgId = null;
+      renderMessages();
+    }
+  };
+
+  if (msgId) renderMessages();
+  window.speechSynthesis.speak(utterance);
+}
+
+function updateAutoSpeakUI() {
+  els.autoSpeakBtn.setAttribute('aria-pressed', state.autoSpeak ? 'true' : 'false');
+  els.autoSpeakLabel.textContent = state.autoSpeak ? 'Voice on' : 'Voice off';
+}
+
+function setListeningUI(isListening) {
+  state.listening = isListening;
+  els.micBtn.classList.toggle('listening', isListening);
+  els.micBtn.setAttribute('aria-pressed', isListening ? 'true' : 'false');
+  els.micBtn.setAttribute('aria-label', isListening ? 'Stop voice input' : 'Start voice input');
+  if (isListening) {
+    els.composerHint.textContent = `Listening (${getEffectiveVoiceLang()})… tap mic to stop`;
+  } else {
+    updateStatusUI();
+  }
+}
+
+function toggleListening() {
+  const SpeechRec = getSpeechRecognitionCtor();
+  if (!SpeechRec) {
+    showToast('Voice input is not supported in this browser. Try Chrome, Edge, or Safari.');
+    return;
+  }
+
+  if (state.listening && state.recognition) {
+    state.recognition.stop();
+    return;
+  }
+
+  stopSpeaking();
+
+  const recognition = new SpeechRec();
+  recognition.lang = getEffectiveVoiceLang();
+  recognition.interimResults = true;
+  recognition.continuous = false;
+  recognition.maxAlternatives = 1;
+
+  const baseText = els.composerInput.value.trim();
+
+  recognition.onstart = () => {
+    setListeningUI(true);
+  };
+
+  recognition.onresult = (event) => {
+    let transcript = '';
+    for (let i = 0; i < event.results.length; i++) {
+      transcript += event.results[i][0].transcript;
+    }
+    const combined = baseText ? `${baseText} ${transcript}`.trim() : transcript.trim();
+    els.composerInput.value = combined;
+    autoResizeComposer();
+  };
+
+  recognition.onerror = (event) => {
+    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      showToast('Microphone permission denied.');
+    } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+      showToast(`Voice input error: ${event.error}`);
+    }
+  };
+
+  recognition.onend = () => {
+    state.recognition = null;
+    setListeningUI(false);
+    if (els.composerInput.value.trim()) {
+      els.composerInput.focus();
+    }
+  };
+
+  state.recognition = recognition;
+  try {
+    recognition.start();
+  } catch {
+    state.recognition = null;
+    setListeningUI(false);
+  }
+}
+
+function initVoice() {
+  const savedLang = localStorage.getItem(VOICE_LANG_KEY);
+  if (savedLang) state.voiceLang = savedLang;
+  if (els.voiceLangSelect) els.voiceLangSelect.value = state.voiceLang;
+
+  state.autoSpeak = localStorage.getItem(AUTO_SPEAK_KEY) === 'true';
+  updateAutoSpeakUI();
+
+  if ('speechSynthesis' in window) {
+    // Trigger browser voice list loading
+    window.speechSynthesis.getVoices();
   }
 }
 
@@ -305,6 +500,9 @@ function ensureWorker() {
       }
       setGenerating(false);
       renderMessages();
+      if (state.autoSpeak && target?.content) {
+        speakText(target.content, target.id);
+      }
     } else if (msg.type === 'unloaded') {
       state.modelStatus = 'idle';
       state.loadedModelId = null;
@@ -355,8 +553,22 @@ function renderMessages() {
     .map((msg) => {
       const roleLabel = msg.role === 'user' ? 'You' : 'Helium';
       const metaHtml = msg.meta ? `<span class="mono" style="font-size:11px;opacity:0.75;">${escapeHtml(msg.meta)}</span>` : '';
+      const isSpeaking = state.speakingMsgId === msg.id;
+      const speakBtnHtml =
+        msg.role === 'assistant' && !msg.streaming && msg.content
+          ? `<button type="button" class="speak-btn ${isSpeaking ? 'speaking' : ''}" data-action="speak-msg" data-id="${escapeHtml(msg.id)}" title="${isSpeaking ? 'Stop speaking' : 'Listen to reply'}" aria-label="${isSpeaking ? 'Stop speaking' : 'Listen to reply'}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                ${
+                  isSpeaking
+                    ? '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />'
+                    : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" />'
+                }
+              </svg>
+              <span>${isSpeaking ? 'Stop' : 'Listen'}</span>
+            </button>`
+          : '';
       const traceHtml = msg.skillTrace
-        ? `<div class="skill-trace"><span>Skill · ${escapeHtml(msg.skillTrace.name)}</span>${
+        ? `<div class="skill-trace" dir="auto"><span>Skill · ${escapeHtml(msg.skillTrace.name)}</span>${
             msg.skillTrace.detail ? `<span class="trace-detail">${escapeHtml(msg.skillTrace.detail)}</span>` : ''
           }</div>`
         : '';
@@ -365,9 +577,9 @@ function renderMessages() {
 
       return `
         <article class="msg ${msg.role}">
-          <div class="msg-role"><span>${roleLabel}</span>${metaHtml}</div>
+          <div class="msg-role"><span>${roleLabel}</span>${metaHtml}${speakBtnHtml}</div>
           ${traceHtml}
-          <div class="msg-bubble">${bodyHtml}${cursorHtml}</div>
+          <div class="msg-bubble" dir="auto">${bodyHtml}${cursorHtml}</div>
         </article>
       `;
     })
@@ -381,6 +593,7 @@ function sendPrompt(rawText) {
   if (!text || state.generating) return;
 
   if (state.view !== 'chat') switchView('chat');
+  if (state.listening && state.recognition) state.recognition.stop();
 
   state.messages.push({
     id: `u-${Date.now()}`,
@@ -395,8 +608,9 @@ function sendPrompt(rawText) {
   const { toolResult, knowledgeSkills } = state.skillEngine.route(text);
 
   if (toolResult) {
+    const replyId = `a-${Date.now()}`;
     state.messages.push({
-      id: `a-${Date.now()}`,
+      id: replyId,
       role: 'assistant',
       content: toolResult.reply,
       skillTrace: {
@@ -407,6 +621,7 @@ function sendPrompt(rawText) {
     });
     renderMessages();
     if (state.view === 'skills') renderMemoryPanels();
+    if (state.autoSpeak) speakText(toolResult.reply, replyId);
     return;
   }
 
@@ -460,12 +675,16 @@ function sendPrompt(rawText) {
     if (top.facts) replyLines.push(top.facts);
     else if (top.instructions) replyLines.push(top.instructions);
     replyLines.push(
-      '\n*Tip: Load a small local model in the **Model** tab to let Helium synthesize conversational answers using this skill.*'
+      isArabic(text)
+        ? '\n*تلميح: قم بتحميل نموذج محلي صغير من تبويب **Model** (مثل Qwen3 0.6B) للحصول على محادثة ذكية كاملة بالعربية دون إنترنت.*'
+        : '\n*Tip: Load a small local model in the **Model** tab to let Helium synthesize conversational answers using this skill.*'
     );
+    const replyText = replyLines.join('\n');
+    const replyId = `a-${Date.now()}`;
     state.messages.push({
-      id: `a-${Date.now()}`,
+      id: replyId,
       role: 'assistant',
-      content: replyLines.join('\n'),
+      content: replyText,
       skillTrace: {
         name: top.name,
         detail: knowledgeSkills[0].hits.slice(0, 3).join(', '),
@@ -473,24 +692,37 @@ function sendPrompt(rawText) {
       meta: 'knowledge skill',
     });
     renderMessages();
+    if (state.autoSpeak) speakText(replyText, replyId);
     return;
   }
 
   // 4. Fallback prompt guiding user to built-in skills or loading a local CPU model
+  const fallbackText = isArabic(text)
+    ? [
+        'لم تتطابق أي مهارة جاهزة مع هذه الرسالة، ولم يتم تحميل نموذج لغوي محلي بعد.',
+        '',
+        'يمكنك الآن:',
+        '- **تحميل نموذج محلي صغير** من تبويب **Model** (يُنصح بـ `Qwen3 0.6B` لدعم ممتاز للعربية).',
+        '- **تجربة المهارات العربية فوراً**: `احسب 15% من 240 + جذر 144`، `حول 25 كم إلى ميل`، `كم الساعة؟`، أو `تذكر شراء الخبز`.',
+        '- **استخدام الصوت**: اضغط زر الميكروفون للتحدث أو زر **Voice on** للاستماع للردود تلقائياً.',
+      ].join('\n')
+    : [
+        'No built-in skill matched that message, and a local language model is not loaded yet.',
+        '',
+        'You can either:',
+        '- **Load a small CPU model** in the **Model** tab (`SmolLM2 135M`, `SmolLM2 360M`, `LFM2 350M`, or `Qwen3 0.6B`) for general offline chat.',
+        '- **Try a skill right now**: `24 * 17 + 8`, `Convert 10 kg to lb`, `What time is it?`, or `Remember buy bread`.',
+        '- **Add a custom skill** in the **Skills** tab so Helium knows your own facts and commands.',
+      ].join('\n');
+  const fallbackId = `a-${Date.now()}`;
   state.messages.push({
-    id: `a-${Date.now()}`,
+    id: fallbackId,
     role: 'assistant',
-    content: [
-      'No built-in skill matched that message, and a local language model is not loaded yet.',
-      '',
-      'You can either:',
-      '- **Load a small CPU model** in the **Model** tab (`SmolLM2 135M`, `SmolLM2 360M`, `LFM2 350M`, or `Qwen3 0.6B`) for general offline chat.',
-      '- **Try a skill right now**: `24 * 17 + 8`, `Convert 10 kg to lb`, `What time is it?`, or `Remember buy bread`.',
-      '- **Add a custom skill** in the **Skills** tab so Helium knows your own facts and commands.',
-    ].join('\n'),
+    content: fallbackText,
     meta: 'skills mode',
   });
   renderMessages();
+  if (state.autoSpeak) speakText(fallbackText, fallbackId);
 }
 
 function autoResizeComposer() {
@@ -515,7 +747,7 @@ function renderSkills() {
         <article class="skill-card ${skill.enabled ? '' : 'disabled'}">
           <div class="skill-card-top">
             <div>
-              <h3 class="skill-name">${escapeHtml(skill.name)}</h3>
+              <h3 class="skill-name" dir="auto">${escapeHtml(skill.name)}</h3>
               <span class="skill-kind ${skill.kind}">${skill.kind === 'tool' ? 'Built-in tool' : 'Knowledge skill'}</span>
             </div>
             <button
@@ -528,7 +760,7 @@ function renderSkills() {
               data-id="${escapeHtml(skill.id)}"
             ></button>
           </div>
-          <p class="skill-desc">${escapeHtml(skill.description || skill.instructions || '')}</p>
+          <p class="skill-desc" dir="auto">${escapeHtml(skill.description || skill.instructions || '')}</p>
           ${triggersHtml ? `<div class="skill-triggers">${triggersHtml}</div>` : ''}
           <div class="skill-card-foot">
             <div class="btn-row">
@@ -560,26 +792,26 @@ function renderMemoryPanels() {
         .map(
           (n, i) => `
           <div class="note-item">
-            <span><strong>#${i + 1}</strong> ${escapeHtml(n.text)}</span>
+            <span dir="auto"><strong>#${i + 1}</strong> ${escapeHtml(n.text)}</span>
             <button type="button" class="btn-danger-ghost" data-action="remove-note" data-index="${i}">Remove</button>
           </div>
         `
         )
         .join('')
-    : '<span style="font-size:13px;color:var(--ink-muted);">No notes saved yet. Type “Remember …” in chat.</span>';
+    : '<span style="font-size:13px;color:var(--ink-muted);">No notes saved yet. Type “Remember …” or “تذكر …” in chat.</span>';
 
   els.tasksPreview.innerHTML = tasks.length
     ? tasks
         .map(
           (t, i) => `
           <div class="note-item">
-            <span style="${t.done ? 'text-decoration:line-through;opacity:0.65;' : ''}"><strong>#${i + 1}</strong> ${escapeHtml(t.text)}</span>
+            <span dir="auto" style="${t.done ? 'text-decoration:line-through;opacity:0.65;' : ''}"><strong>#${i + 1}</strong> ${escapeHtml(t.text)}</span>
             <button type="button" class="btn-ghost-sm" data-action="toggle-task" data-index="${i}">${t.done ? 'Undo' : 'Done'}</button>
           </div>
         `
         )
         .join('')
-    : '<span style="font-size:13px;color:var(--ink-muted);">No tasks yet. Type “Add task …” in chat.</span>';
+    : '<span style="font-size:13px;color:var(--ink-muted);">No tasks yet. Type “Add task …” or “أضف مهمة …” in chat.</span>';
 }
 
 function openSkillModal(skill = null) {
@@ -653,6 +885,7 @@ function bindEvents() {
   els.topbarModelChip.addEventListener('click', () => switchView('model'));
 
   els.newChatBtn.addEventListener('click', () => {
+    stopSpeaking();
     state.messages = [];
     renderMessages();
     switchView('chat');
@@ -671,6 +904,29 @@ function bindEvents() {
   els.composerForm.addEventListener('submit', (e) => {
     e.preventDefault();
     sendPrompt(els.composerInput.value);
+  });
+
+  els.micBtn.addEventListener('click', toggleListening);
+
+  els.voiceLangSelect.addEventListener('change', () => {
+    state.voiceLang = els.voiceLangSelect.value;
+    localStorage.setItem(VOICE_LANG_KEY, state.voiceLang);
+    showToast(`Voice language: ${els.voiceLangSelect.options[els.voiceLangSelect.selectedIndex].text}`);
+  });
+
+  els.autoSpeakBtn.addEventListener('click', () => {
+    state.autoSpeak = !state.autoSpeak;
+    localStorage.setItem(AUTO_SPEAK_KEY, String(state.autoSpeak));
+    updateAutoSpeakUI();
+    if (!state.autoSpeak) stopSpeaking();
+    showToast(state.autoSpeak ? 'Auto-speak enabled' : 'Auto-speak turned off');
+  });
+
+  els.messageList.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action="speak-msg"]');
+    if (!btn) return;
+    const msg = state.messages.find((m) => m.id === btn.dataset.id);
+    if (msg && msg.content) speakText(msg.content, msg.id);
   });
 
   els.composerInput.addEventListener('input', autoResizeComposer);
@@ -841,6 +1097,7 @@ function registerServiceWorker() {
 
 // Init
 initTheme();
+initVoice();
 bindEvents();
 renderSkills();
 renderModels();

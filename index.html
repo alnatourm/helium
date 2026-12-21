@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./styles.css" />
@@ -58,7 +58,7 @@
               </svg>
               <span>Skills</span>
             </span>
-            <span class="nav-count" id="nav-skill-count">6</span>
+            <span class="nav-count" id="nav-skill-count">7</span>
           </button>
 
           <button class="nav-btn" type="button" data-view="model" id="nav-model">
@@ -80,6 +80,9 @@
             <button class="quick-prompt" type="button" data-prompt="Convert 25 km to miles">Convert 25 km to miles</button>
             <button class="quick-prompt" type="button" data-prompt="Remember to test Helium on my phone">Save a note to memory</button>
             <button class="quick-prompt" type="button" data-prompt="How does Helium run on mobile and offline?">Ask Helium guide skill</button>
+            <button class="quick-prompt" type="button" dir="rtl" data-prompt="مرحبا، ماذا تستطيع أن تفعل؟">المساعد العربي · مرحباً</button>
+            <button class="quick-prompt" type="button" dir="rtl" data-prompt="احسب 15% من 240 + جذر 144">احسب 15% من 240 + جذر 144</button>
+            <button class="quick-prompt" type="button" dir="rtl" data-prompt="حول 25 كم إلى ميل">حول 25 كم إلى ميل</button>
           </div>
         </div>
 
@@ -171,9 +174,24 @@
                 <textarea
                   id="composer-input"
                   class="composer-input"
+                  dir="auto"
                   rows="1"
-                  placeholder="Ask anything, run a skill, or type “remember …”"
+                  placeholder="Ask anything, run a skill, or speak (EN / العربية)…"
                 ></textarea>
+                <button
+                  class="mic-btn"
+                  id="mic-btn"
+                  type="button"
+                  title="Voice input (speech to text)"
+                  aria-label="Start voice input"
+                  aria-pressed="false"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" y1="19" x2="12" y2="22" />
+                  </svg>
+                </button>
                 <button class="send-btn" id="send-btn" type="submit" aria-label="Send message">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                     <line x1="12" y1="19" x2="12" y2="5" />
@@ -183,7 +201,30 @@
               </div>
               <div class="composer-meta">
                 <span class="composer-hint" id="composer-hint">Built-in skills run instantly on CPU. Load a local model for open-ended chat.</span>
-                <button class="stop-btn" id="stop-btn" type="button" hidden>Stop</button>
+                <div class="voice-controls">
+                  <select id="voice-lang-select" class="voice-lang-select" aria-label="Voice language" title="Voice input & output language">
+                    <option value="ar-JO">العربية (الأردن)</option>
+                    <option value="ar-SA">العربية (عام)</option>
+                    <option value="ar-EG">العربية (مصر)</option>
+                    <option value="en-US">English (US)</option>
+                    <option value="auto">Auto</option>
+                  </select>
+                  <button
+                    class="voice-toggle-btn"
+                    id="auto-speak-btn"
+                    type="button"
+                    aria-pressed="false"
+                    title="Auto-speak Helium replies"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                    </svg>
+                    <span id="auto-speak-label">Voice off</span>
+                  </button>
+                  <button class="stop-btn" id="stop-btn" type="button" hidden>Stop</button>
+                </div>
               </div>
             </form>
           </div>

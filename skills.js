@@ -13,14 +13,29 @@ export const STORAGE_KEYS = {
   tasks: 'helium.tasks.v1',
 };
 
+/** Detect whether a string contains Arabic script characters. */
+export function isArabic(text) {
+  return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(String(text || ''));
+}
+
+/** Convert Eastern Arabic-Indic and Persian digits and punctuation to ASCII equivalents. */
+export function normalizeArabicDigits(text) {
+  return String(text || '')
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/٫/g, '.')
+    .replace(/٬/g, '')
+    .replace(/٪/g, '%');
+}
+
 /** Safe recursive-descent math expression evaluator (no eval / Function). */
 export function evaluateMath(rawExpr) {
-  const cleaned = String(rawExpr)
+  const cleaned = normalizeArabicDigits(rawExpr)
     .replace(/×/g, '*')
     .replace(/÷/g, '/')
     .replace(/−/g, '-')
     .replace(/π/g, 'pi')
-    .replace(/(\d+(?:\.\d+)?)\s*%\s*of\s*(-?\d+(?:\.\d+)?)/gi, '($1/100*$2)')
+    .replace(/(\d+(?:\.\d+)?)\s*%\s*(?:of|من)\s*(-?\d+(?:\.\d+)?)/gi, '($1/100*$2)')
     .replace(/\s+/g, '');
 
   if (!cleaned || cleaned.length > 200) {
@@ -159,17 +174,19 @@ export function evaluateMath(rawExpr) {
 }
 
 function extractMathExpression(input) {
-  const normalized = input
+  const normalized = normalizeArabicDigits(input)
     .replace(/×/g, '*')
     .replace(/÷/g, '/')
     .replace(/−/g, '-')
-    .replace(/what\s+is\s+/i, '')
-    .replace(/calculate\s+/i, '')
-    .replace(/compute\s+/i, '')
-    .replace(/solve\s+/i, '')
-    .replace(/eval(?:uate)?\s+/i, '')
-    .replace(/(\d+(?:\.\d+)?)\s*%\s*of\s*(-?\d+(?:\.\d+)?)/gi, '($1/100*$2)')
+    .replace(/√\s*(\d+(?:\.\d+)?)/g, 'sqrt($1)')
+    .replace(/جذر(?:\s+تربيعي)?\s*\(\s*([^)]+)\s*\)/g, 'sqrt($1)')
+    .replace(/جذر(?:\s+تربيعي)?\s*(\d+(?:\.\d+)?)/g, 'sqrt($1)')
+    .replace(/بالمئة\s+من|بالمية\s+من|في\s+المئة\s+من|في\s+المية\s+من/g, '% من')
+    .replace(/(\d+(?:\.\d+)?)\s*%\s*(?:of|من)\s*(-?\d+(?:\.\d+)?)/gi, '($1/100*$2)')
+    .replace(/(?:what\s+is|calculate|compute|solve|eval(?:uate)?)\s+/gi, '')
+    .replace(/(?:كم\s+يساوي|ما\s+هو\s+ناتج|ما\s+ناتج|احسبي|احسب|حساب|ناتج)\s+/g, '')
     .replace(/\?/g, '')
+    .replace(/؟/g, '')
     .trim();
 
   const isMathLike =
@@ -195,55 +212,104 @@ const UNIT_ALIASES = {
   m: { group: 'length', factor: 1, label: 'm' },
   meter: { group: 'length', factor: 1, label: 'm' },
   meters: { group: 'length', factor: 1, label: 'm' },
+  'م': { group: 'length', factor: 1, label: 'm' },
+  'متر': { group: 'length', factor: 1, label: 'm' },
+  'أمتار': { group: 'length', factor: 1, label: 'm' },
+  'امتار': { group: 'length', factor: 1, label: 'm' },
   km: { group: 'length', factor: 1000, label: 'km' },
   kilometer: { group: 'length', factor: 1000, label: 'km' },
   kilometers: { group: 'length', factor: 1000, label: 'km' },
+  'كم': { group: 'length', factor: 1000, label: 'km' },
+  'كيلومتر': { group: 'length', factor: 1000, label: 'km' },
+  'كيلومترات': { group: 'length', factor: 1000, label: 'km' },
   cm: { group: 'length', factor: 0.01, label: 'cm' },
+  'سم': { group: 'length', factor: 0.01, label: 'cm' },
+  'سنتيمتر': { group: 'length', factor: 0.01, label: 'cm' },
+  'سانتي': { group: 'length', factor: 0.01, label: 'cm' },
   mm: { group: 'length', factor: 0.001, label: 'mm' },
+  'مم': { group: 'length', factor: 0.001, label: 'mm' },
+  'مليمتر': { group: 'length', factor: 0.001, label: 'mm' },
   mi: { group: 'length', factor: 1609.344, label: 'mi' },
   mile: { group: 'length', factor: 1609.344, label: 'mi' },
   miles: { group: 'length', factor: 1609.344, label: 'mi' },
+  'ميل': { group: 'length', factor: 1609.344, label: 'mi' },
+  'أميال': { group: 'length', factor: 1609.344, label: 'mi' },
+  'اميال': { group: 'length', factor: 1609.344, label: 'mi' },
   ft: { group: 'length', factor: 0.3048, label: 'ft' },
   foot: { group: 'length', factor: 0.3048, label: 'ft' },
   feet: { group: 'length', factor: 0.3048, label: 'ft' },
+  'قدم': { group: 'length', factor: 0.3048, label: 'ft' },
+  'أقدام': { group: 'length', factor: 0.3048, label: 'ft' },
+  'اقدام': { group: 'length', factor: 0.3048, label: 'ft' },
   in: { group: 'length', factor: 0.0254, label: 'in' },
   inch: { group: 'length', factor: 0.0254, label: 'in' },
   inches: { group: 'length', factor: 0.0254, label: 'in' },
+  'بوصة': { group: 'length', factor: 0.0254, label: 'in' },
+  'انش': { group: 'length', factor: 0.0254, label: 'in' },
+  'إنش': { group: 'length', factor: 0.0254, label: 'in' },
   // Mass (base: gram)
   g: { group: 'mass', factor: 1, label: 'g' },
   gram: { group: 'mass', factor: 1, label: 'g' },
   grams: { group: 'mass', factor: 1, label: 'g' },
+  'غ': { group: 'mass', factor: 1, label: 'g' },
+  'جرام': { group: 'mass', factor: 1, label: 'g' },
+  'غرام': { group: 'mass', factor: 1, label: 'g' },
   kg: { group: 'mass', factor: 1000, label: 'kg' },
   kilogram: { group: 'mass', factor: 1000, label: 'kg' },
   kilograms: { group: 'mass', factor: 1000, label: 'kg' },
+  'كجم': { group: 'mass', factor: 1000, label: 'kg' },
+  'كغم': { group: 'mass', factor: 1000, label: 'kg' },
+  'كيلو': { group: 'mass', factor: 1000, label: 'kg' },
+  'كيلوجرام': { group: 'mass', factor: 1000, label: 'kg' },
+  'كيلوغرام': { group: 'mass', factor: 1000, label: 'kg' },
   lb: { group: 'mass', factor: 453.59237, label: 'lb' },
   lbs: { group: 'mass', factor: 453.59237, label: 'lb' },
   pound: { group: 'mass', factor: 453.59237, label: 'lb' },
   pounds: { group: 'mass', factor: 453.59237, label: 'lb' },
+  'رطل': { group: 'mass', factor: 453.59237, label: 'lb' },
+  'باوند': { group: 'mass', factor: 453.59237, label: 'lb' },
   oz: { group: 'mass', factor: 28.349523125, label: 'oz' },
   ounce: { group: 'mass', factor: 28.349523125, label: 'oz' },
   ounces: { group: 'mass', factor: 28.349523125, label: 'oz' },
+  'أونصة': { group: 'mass', factor: 28.349523125, label: 'oz' },
+  'اونصة': { group: 'mass', factor: 28.349523125, label: 'oz' },
   // Data (binary 1024 base: byte)
   b: { group: 'data', factor: 1, label: 'B' },
   byte: { group: 'data', factor: 1, label: 'B' },
   bytes: { group: 'data', factor: 1, label: 'B' },
+  'بايت': { group: 'data', factor: 1, label: 'B' },
   kb: { group: 'data', factor: 1024, label: 'KB' },
+  'كيلوبايت': { group: 'data', factor: 1024, label: 'KB' },
   mb: { group: 'data', factor: 1024 ** 2, label: 'MB' },
+  'ميجابايت': { group: 'data', factor: 1024 ** 2, label: 'MB' },
+  'ميغابايت': { group: 'data', factor: 1024 ** 2, label: 'MB' },
   gb: { group: 'data', factor: 1024 ** 3, label: 'GB' },
+  'جيجابايت': { group: 'data', factor: 1024 ** 3, label: 'GB' },
+  'غيغابايت': { group: 'data', factor: 1024 ** 3, label: 'GB' },
   tb: { group: 'data', factor: 1024 ** 4, label: 'TB' },
+  'تيرابايت': { group: 'data', factor: 1024 ** 4, label: 'TB' },
   // Speed (base: m/s)
   'm/s': { group: 'speed', factor: 1, label: 'm/s' },
+  'م/ث': { group: 'speed', factor: 1, label: 'm/s' },
   'km/h': { group: 'speed', factor: 1 / 3.6, label: 'km/h' },
   kmh: { group: 'speed', factor: 1 / 3.6, label: 'km/h' },
   kph: { group: 'speed', factor: 1 / 3.6, label: 'km/h' },
+  'كم/س': { group: 'speed', factor: 1 / 3.6, label: 'km/h' },
   mph: { group: 'speed', factor: 0.44704, label: 'mph' },
+  'ميل/س': { group: 'speed', factor: 0.44704, label: 'mph' },
   // Temperature (special)
   c: { group: 'temp', label: '°C' },
   celsius: { group: 'temp', label: '°C' },
+  'مئوي': { group: 'temp', label: '°C' },
+  'مئوية': { group: 'temp', label: '°C' },
+  'سيلسيوس': { group: 'temp', label: '°C' },
+  'سيلزيوس': { group: 'temp', label: '°C' },
   f: { group: 'temp', label: '°F' },
   fahrenheit: { group: 'temp', label: '°F' },
+  'فهرنهايت': { group: 'temp', label: '°F' },
   k: { group: 'temp', label: 'K' },
   kelvin: { group: 'temp', label: 'K' },
+  'كلفن': { group: 'temp', label: 'K' },
 };
 
 export function convertUnit(value, fromRaw, toRaw) {
@@ -278,57 +344,76 @@ export const DEFAULT_SKILLS = [
   {
     id: 'calculator',
     name: 'Calculator',
-    description: 'Evaluates arithmetic, percentages, powers, roots, and trig safely without a GPU or network.',
+    description: 'Evaluates arithmetic, percentages, powers, roots, and trig safely (English & Arabic).',
     kind: 'tool',
     builtin: true,
     enabled: true,
-    triggers: ['calculate', 'compute', 'solve', '% of', 'sqrt', '+', '-', '*', '/'],
+    triggers: ['calculate', 'compute', 'solve', '% of', 'sqrt', '+', '-', '*', '/', 'احسب', 'كم يساوي', 'جذر'],
     instructions: 'Compute exact mathematical expressions locally using the safe parser.',
     facts: '',
   },
   {
     id: 'unit-converter',
     name: 'Unit Converter',
-    description: 'Converts length, weight, temperature, data sizes (MB/GB), and speed locally.',
+    description: 'Converts length, weight, temperature, data sizes (MB/GB), and speed locally (English & Arabic).',
     kind: 'tool',
     builtin: true,
     enabled: true,
-    triggers: ['convert', 'km', 'miles', 'kg', 'lb', 'celsius', 'fahrenheit', 'mb', 'gb'],
-    instructions: 'Parse "<number> <unit> to <unit>" and return exact converted values.',
+    triggers: ['convert', 'km', 'miles', 'kg', 'lb', 'celsius', 'fahrenheit', 'mb', 'gb', 'حول', 'كم', 'ميل', 'كجم', 'مئوي'],
+    instructions: 'Parse "<number> <unit> to <unit>" (or Arabic "حول <number> <unit> إلى <unit>") and return exact values.',
     facts: '',
   },
   {
     id: 'datetime',
     name: 'Date & Time',
-    description: 'Reads local clock, weekday, timezone, and computes relative dates (in N days / N days ago).',
+    description: 'Reads local clock, weekday, timezone, and computes relative dates (English & Arabic).',
     kind: 'tool',
     builtin: true,
     enabled: true,
-    triggers: ['time', 'date', 'today', 'day is it', 'timezone', 'days from now', 'days ago'],
+    triggers: ['time', 'date', 'today', 'day is it', 'timezone', 'days from now', 'days ago', 'الساعة', 'التاريخ', 'اليوم'],
     instructions: 'Report the device local date, time, and simple date offsets.',
     facts: '',
   },
   {
     id: 'notes',
     name: 'Local Memory & Notes',
-    description: 'Saves, lists, searches, and deletes private notes stored directly on your device.',
+    description: 'Saves, lists, searches, and deletes private notes stored on your device (English & Arabic).',
     kind: 'tool',
     builtin: true,
     enabled: true,
-    triggers: ['remember', 'save note', 'my notes', 'list notes', 'search notes', 'delete note'],
+    triggers: ['remember', 'save note', 'my notes', 'list notes', 'search notes', 'delete note', 'تذكر', 'احفظ ملاحظة', 'ملاحظاتي'],
     instructions: 'Persist short notes in browser localStorage so Helium remembers facts offline.',
     facts: '',
   },
   {
     id: 'checklist',
     name: 'Quick Checklist',
-    description: 'Adds, lists, completes, and clears lightweight to-do items offline.',
+    description: 'Adds, lists, completes, and clears lightweight to-do items offline (English & Arabic).',
     kind: 'tool',
     builtin: true,
     enabled: true,
-    triggers: ['add task', 'todo', 'my tasks', 'list tasks', 'done task', 'clear tasks'],
+    triggers: ['add task', 'todo', 'my tasks', 'list tasks', 'done task', 'clear tasks', 'أضف مهمة', 'اضف مهمة', 'مهامي'],
     instructions: 'Manage a local checklist persisted in browser localStorage.',
     facts: '',
+  },
+  {
+    id: 'arabic-assistant',
+    name: 'المساعد العربي (Arabic)',
+    description: 'Arabic skill helper covering voice input/output, Arabic commands, and RTL responses.',
+    kind: 'knowledge',
+    builtin: false,
+    enabled: true,
+    triggers: ['مرحبا', 'مرحباً', 'السلام عليكم', 'اهلا', 'أهلا', 'أهلاً', 'مساعدة', 'ساعدني', 'ماذا تستطيع', 'بالعربي', 'عربي', 'صوت', 'arabic'],
+    instructions: 'أجب باللغة العربية الواضحة والمختصرة. Respond clearly and concisely in Modern Standard Arabic.',
+    facts: [
+      'أهلاً بك في هيليوم! يمكنك التحدث معي بالكتابة أو بالصوت (زر الميكروفون) والاستماع للردود عبر زر الصوت.',
+      'المهارات الجاهزة بالعربية:',
+      '- **الحاسبة:** `احسب 15% من 240 + جذر 144` أو `٢٤ * ١٠`',
+      '- **تحويل الوحدات:** `حول 25 كم إلى ميل` أو `حول 37 مئوي إلى فهرنهايت`',
+      '- **الوقت والتاريخ:** `كم الساعة؟` أو `ما تاريخ اليوم؟` أو `بعد 5 أيام`',
+      '- **الملاحظات:** `تذكر اجتماع الساعة 4` · `ملاحظاتي` · `ابحث في الملاحظات عن اجتماع`',
+      '- **المهام:** `أضف مهمة شراء القهوة` · `مهامي` · `أنجزت مهمة 1`',
+    ].join('\n'),
   },
   {
     id: 'helium-guide',
@@ -337,7 +422,7 @@ export const DEFAULT_SKILLS = [
     kind: 'knowledge',
     builtin: false,
     enabled: true,
-    triggers: ['helium', 'how do you work', 'train', 'lora', 'mobile', 'offline', 'add skill'],
+    triggers: ['helium', 'how do you work', 'train', 'lora', 'mobile', 'offline', 'add skill', 'هيليوم', 'كيف تعمل', 'تدريب', 'مهارة'],
     instructions: 'Explain Helium clearly and concisely using the verified facts below.',
     facts: [
       'Helium runs small quantized open-weight models directly in the browser on CPU (WebAssembly SIMD) via Transformers.js—no GPU or server required.',
@@ -375,7 +460,34 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
     if (!Array.isArray(saved) || saved.length === 0) {
       return structuredClone(DEFAULT_SKILLS);
     }
-    return saved;
+    let changed = false;
+    const merged = saved.map((s) => {
+      const def = DEFAULT_SKILLS.find((d) => d.id === s.id);
+      if (!def || !def.builtin) return s;
+      const existingTriggers = new Set(s.triggers || []);
+      let added = false;
+      for (const t of def.triggers) {
+        if (!existingTriggers.has(t)) {
+          existingTriggers.add(t);
+          added = true;
+        }
+      }
+      if (added) {
+        changed = true;
+        return { ...s, triggers: Array.from(existingTriggers) };
+      }
+      return s;
+    });
+
+    // Add newly introduced non-builtin default skills if absent (e.g. arabic-assistant)
+    for (const def of DEFAULT_SKILLS) {
+      if (!merged.some((s) => s.id === def.id)) {
+        merged.push(structuredClone(def));
+        changed = true;
+      }
+    }
+    if (changed) saveSkills(merged);
+    return merged;
   }
 
   function saveSkills(skills) {
@@ -445,7 +557,9 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
 
   function runBuiltinTool(skillId, input) {
     const trimmed = input.trim();
-    const lower = trimmed.toLowerCase();
+    const normalizedDigits = normalizeArabicDigits(trimmed);
+    const lower = normalizedDigits.toLowerCase();
+    const ar = isArabic(trimmed);
 
     if (skillId === 'calculator') {
       const expr = extractMathExpression(trimmed);
@@ -454,7 +568,7 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
         const result = evaluateMath(expr);
         return {
           skillId,
-          skillName: 'Calculator',
+          skillName: ar ? 'الحاسبة' : 'Calculator',
           detail: `${expr} = ${result}`,
           reply: `${expr} = **${result}**`,
         };
@@ -464,8 +578,8 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
     }
 
     if (skillId === 'unit-converter') {
-      const match = trimmed.match(
-        /(-?\d+(?:\.\d+)?)\s*(°?[a-zA-Z/]+)\s*(?:to|in|into|->)\s*(°?[a-zA-Z/]+)/i
+      const match = normalizedDigits.match(
+        /(-?\d+(?:\.\d+)?)\s*(°?[a-zA-Z\u0600-\u06FF/]+)\s*(?:to|in|into|->|إلى|الى|لـ|ل)\s*(°?[a-zA-Z\u0600-\u06FF/]+)/i
       );
       if (!match) return null;
       const val = Number(match[1]);
@@ -475,7 +589,7 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
       if (!converted) return null;
       return {
         skillId,
-        skillName: 'Unit Converter',
+        skillName: ar ? 'محول الوحدات' : 'Unit Converter',
         detail: `${val} ${converted.fromLabel} → ${converted.value} ${converted.toLabel}`,
         reply: `${val} ${converted.fromLabel} = **${converted.value} ${converted.toLabel}**`,
       };
@@ -483,12 +597,18 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
 
     if (skillId === 'datetime') {
       const now = new Date();
-      const relIn = lower.match(/(?:in|after)\s+(\d+)\s+days?/);
-      const relAgo = lower.match(/(\d+)\s+days?\s+ago/);
+      const relInEn = lower.match(/(?:in|after)\s+(\d+)\s+days?/);
+      const relInAr = normalizedDigits.match(/بعد\s+(\d+)\s*(?:يوم|أيام|ايام|يوما|يوماً)/);
+      const relIn = relInEn || relInAr;
+      const relAgoEn = lower.match(/(\d+)\s+days?\s+ago/);
+      const relAgoAr = normalizedDigits.match(/قبل\s+(\d+)\s*(?:يوم|أيام|ايام|يوما|يوماً)/);
+      const relAgo = relAgoEn || relAgoAr;
+      const locale = ar ? 'ar' : undefined;
+
       if (relIn) {
         const days = Number(relIn[1]);
         const target = new Date(now.getTime() + days * 86400000);
-        const formatted = target.toLocaleDateString(undefined, {
+        const formatted = target.toLocaleDateString(locale, {
           weekday: 'long',
           year: 'numeric',
           month: 'long',
@@ -496,15 +616,17 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
         });
         return {
           skillId,
-          skillName: 'Date & Time',
+          skillName: ar ? 'الوقت والتاريخ' : 'Date & Time',
           detail: `+${days}d`,
-          reply: `In ${days} day${days === 1 ? '' : 's'}, it will be **${formatted}**.`,
+          reply: ar
+            ? `بعد ${days} يوم سيكون التاريخ **${formatted}**.`
+            : `In ${days} day${days === 1 ? '' : 's'}, it will be **${formatted}**.`,
         };
       }
       if (relAgo) {
         const days = Number(relAgo[1]);
         const target = new Date(now.getTime() - days * 86400000);
-        const formatted = target.toLocaleDateString(undefined, {
+        const formatted = target.toLocaleDateString(locale, {
           weekday: 'long',
           year: 'numeric',
           month: 'long',
@@ -512,28 +634,35 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
         });
         return {
           skillId,
-          skillName: 'Date & Time',
+          skillName: ar ? 'الوقت والتاريخ' : 'Date & Time',
           detail: `-${days}d`,
-          reply: `${days} day${days === 1 ? '' : 's'} ago was **${formatted}**.`,
+          reply: ar
+            ? `قبل ${days} يوم كان التاريخ **${formatted}**.`
+            : `${days} day${days === 1 ? '' : 's'} ago was **${formatted}**.`,
         };
       }
-      if (/\b(time|clock|date|today|day is it|timezone)\b/.test(lower)) {
+      if (
+        /\b(time|clock|date|today|day is it|timezone)\b/.test(lower) ||
+        /(الساعة|كم الوقت|الوقت الآن|تاريخ اليوم|التاريخ|أي يوم|اي يوم|اليوم|المنطقة الزمنية)/.test(trimmed)
+      ) {
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local';
-        const dateStr = now.toLocaleDateString(undefined, {
+        const dateStr = now.toLocaleDateString(locale, {
           weekday: 'long',
           year: 'numeric',
           month: 'long',
           day: 'numeric',
         });
-        const timeStr = now.toLocaleTimeString(undefined, {
+        const timeStr = now.toLocaleTimeString(locale, {
           hour: '2-digit',
           minute: '2-digit',
         });
         return {
           skillId,
-          skillName: 'Date & Time',
+          skillName: ar ? 'الوقت والتاريخ' : 'Date & Time',
           detail: tz,
-          reply: `It is **${timeStr}** on **${dateStr}** (${tz}).`,
+          reply: ar
+            ? `الساعة الآن **${timeStr}**، اليوم **${dateStr}** (${tz}).`
+            : `It is **${timeStr}** on **${dateStr}** (${tz}).`,
         };
       }
       return null;
@@ -541,7 +670,9 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
 
     if (skillId === 'notes') {
       const notes = getNotes();
-      const saveMatch = trimmed.match(/^(?:remember(?:\s+that)?|save\s+note:?|note:?)\s+(.+)/i);
+      const saveMatchEn = trimmed.match(/^(?:remember(?:\s+that)?|save\s+note:?|note:?)\s+(.+)/i);
+      const saveMatchAr = trimmed.match(/^(?:تذكر(?:\s+أن|\s+ان)?|تذكري(?:\s+أن|\s+ان)?|احفظ\s+ملاحظة:?|سجل\s+ملاحظة:?|ملاحظة:?)\s+(.+)/);
+      const saveMatch = saveMatchEn || saveMatchAr;
       if (saveMatch) {
         const text = saveMatch[1].trim();
         const entry = { id: Date.now(), text, createdAt: new Date().toISOString() };
@@ -549,44 +680,59 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
         saveNotes(notes);
         return {
           skillId,
-          skillName: 'Local Memory',
+          skillName: ar ? 'الذاكرة المحلية' : 'Local Memory',
           detail: `saved #${notes.length}`,
-          reply: `Saved to your local memory (#${notes.length}): "${text}"`,
+          reply: ar
+            ? `تم الحفظ في الذاكرة المحلية (#${notes.length}): "${text}"`
+            : `Saved to your local memory (#${notes.length}): "${text}"`,
         };
       }
 
-      if (/^(?:clear|wipe)\s+(?:all\s+)?notes$/i.test(lower)) {
+      if (
+        /^(?:clear|wipe)\s+(?:all\s+)?notes$/i.test(lower) ||
+        /^(?:امسح|احذف)\s+(?:كل\s+|جميع\s+)?الملاحظات$/.test(trimmed)
+      ) {
         saveNotes([]);
         return {
           skillId,
-          skillName: 'Local Memory',
+          skillName: ar ? 'الذاكرة المحلية' : 'Local Memory',
           detail: 'cleared',
-          reply: 'Cleared all saved notes from this device.',
+          reply: ar
+            ? 'تم مسح جميع الملاحظات المحفوظة من هذا الجهاز.'
+            : 'Cleared all saved notes from this device.',
         };
       }
 
-      const delMatch = lower.match(/^(?:delete|remove)\s+note\s+#?(\d+)$/);
+      const delMatchEn = lower.match(/^(?:delete|remove)\s+note\s+#?(\d+)$/);
+      const delMatchAr = normalizedDigits.match(/^(?:احذف|امسح)\s+ملاحظة\s+#?(\d+)$/);
+      const delMatch = delMatchEn || delMatchAr;
       if (delMatch) {
         const index = Number(delMatch[1]) - 1;
         if (index < 0 || index >= notes.length) {
           return {
             skillId,
-            skillName: 'Local Memory',
+            skillName: ar ? 'الذاكرة المحلية' : 'Local Memory',
             detail: 'not found',
-            reply: `I could not find note #${index + 1}. You have ${notes.length} note(s).`,
+            reply: ar
+              ? `لم أجد الملاحظة رقم #${index + 1}. لديك ${notes.length} ملاحظة.`
+              : `I could not find note #${index + 1}. You have ${notes.length} note(s).`,
           };
         }
         const [removed] = notes.splice(index, 1);
         saveNotes(notes);
         return {
           skillId,
-          skillName: 'Local Memory',
+          skillName: ar ? 'الذاكرة المحلية' : 'Local Memory',
           detail: `deleted #${index + 1}`,
-          reply: `Deleted note #${index + 1}: "${removed.text}"`,
+          reply: ar
+            ? `تم حذف الملاحظة #${index + 1}: "${removed.text}"`
+            : `Deleted note #${index + 1}: "${removed.text}"`,
         };
       }
 
-      const searchMatch = trimmed.match(/^(?:search|find)\s+notes?\s+(?:for\s+)?(.+)/i);
+      const searchMatchEn = trimmed.match(/^(?:search|find)\s+notes?\s+(?:for\s+)?(.+)/i);
+      const searchMatchAr = trimmed.match(/^(?:ابحث\s+في\s+الملاحظات\s+عن|بحث\s+عن\s+ملاحظة|ابحث\s+عن\s+ملاحظة)\s+(.+)/);
+      const searchMatch = searchMatchEn || searchMatchAr;
       if (searchMatch) {
         const q = searchMatch[1].toLowerCase();
         const hits = notes
@@ -594,28 +740,37 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
           .filter((n) => n.text.toLowerCase().includes(q));
         return {
           skillId,
-          skillName: 'Local Memory',
+          skillName: ar ? 'الذاكرة المحلية' : 'Local Memory',
           detail: `${hits.length} match(es)`,
           reply: hits.length
             ? hits.map((h) => `${h.index}. ${h.text}`).join('\n')
+            : ar
+            ? `لا توجد ملاحظات تطابق "${searchMatch[1]}".`
             : `No saved notes matched "${searchMatch[1]}".`,
         };
       }
 
-      if (/\b(my notes|list notes|show notes|what did i ask you to remember)\b/.test(lower)) {
+      if (
+        /\b(my notes|list notes|show notes|what did i ask you to remember)\b/.test(lower) ||
+        /(ملاحظاتي|اعرض ملاحظاتي|قائمة الملاحظات|ما ملاحظاتي|ماذا طلبت ان تتذكر|ماذا طلبت أن تتذكر)/.test(trimmed)
+      ) {
         if (!notes.length) {
           return {
             skillId,
-            skillName: 'Local Memory',
+            skillName: ar ? 'الذاكرة المحلية' : 'Local Memory',
             detail: '0 notes',
-            reply: 'No notes saved yet. Try: "Remember my meeting is at 4 PM".',
+            reply: ar
+              ? 'لا توجد ملاحظات محفوظة بعد. جرب: "تذكر اجتماع الساعة 4".'
+              : 'No notes saved yet. Try: "Remember my meeting is at 4 PM".',
           };
         }
         return {
           skillId,
-          skillName: 'Local Memory',
+          skillName: ar ? 'الذاكرة المحلية' : 'Local Memory',
           detail: `${notes.length} note(s)`,
-          reply: `Your saved notes:\n${notes.map((n, i) => `${i + 1}. ${n.text}`).join('\n')}`,
+          reply: ar
+            ? `ملاحظاتك المحفوظة:\n${notes.map((n, i) => `${i + 1}. ${n.text}`).join('\n')}`
+            : `Your saved notes:\n${notes.map((n, i) => `${i + 1}. ${n.text}`).join('\n')}`,
         };
       }
       return null;
@@ -623,62 +778,80 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
 
     if (skillId === 'checklist') {
       const tasks = getTasks();
-      const addMatch = trimmed.match(/^(?:add\s+task:?|todo:?|remind\s+me\s+to)\s+(.+)/i);
+      const addMatchEn = trimmed.match(/^(?:add\s+task:?|todo:?|remind\s+me\s+to)\s+(.+)/i);
+      const addMatchAr = trimmed.match(/^(?:أضف\s+مهمة:?|اضف\s+مهمة:?|مهمة\s+جديدة:?|مهمة:?|ذكرني\s+ب|ذكرني\s+أن|ذكرني\s+ان)\s*(.+)/);
+      const addMatch = addMatchEn || addMatchAr;
       if (addMatch) {
         const text = addMatch[1].trim();
         tasks.push({ id: Date.now(), text, done: false });
         saveTasks(tasks);
         return {
           skillId,
-          skillName: 'Quick Checklist',
+          skillName: ar ? 'قائمة المهام' : 'Quick Checklist',
           detail: `added #${tasks.length}`,
-          reply: `Added task #${tasks.length}: "${text}"`,
+          reply: ar
+            ? `تمت إضافة المهمة #${tasks.length}: "${text}"`
+            : `Added task #${tasks.length}: "${text}"`,
         };
       }
 
-      const doneMatch = lower.match(/^(?:done|complete|check)\s+task\s+#?(\d+)$/);
+      const doneMatchEn = lower.match(/^(?:done|complete|check)\s+task\s+#?(\d+)$/);
+      const doneMatchAr = normalizedDigits.match(/^(?:أنجزت|انجزت|أنهيت|انهيت|تمت|إكمال|اكمال)\s+مهمة\s+#?(\d+)$/);
+      const doneMatch = doneMatchEn || doneMatchAr;
       if (doneMatch) {
         const idx = Number(doneMatch[1]) - 1;
         if (idx < 0 || idx >= tasks.length) {
           return {
             skillId,
-            skillName: 'Quick Checklist',
+            skillName: ar ? 'قائمة المهام' : 'Quick Checklist',
             detail: 'not found',
-            reply: `Task #${idx + 1} does not exist. You have ${tasks.length} task(s).`,
+            reply: ar
+              ? `المهمة #${idx + 1} غير موجودة. لديك ${tasks.length} مهمة.`
+              : `Task #${idx + 1} does not exist. You have ${tasks.length} task(s).`,
           };
         }
         tasks[idx].done = true;
         saveTasks(tasks);
         return {
           skillId,
-          skillName: 'Quick Checklist',
+          skillName: ar ? 'قائمة المهام' : 'Quick Checklist',
           detail: `done #${idx + 1}`,
-          reply: `Marked task #${idx + 1} complete: "${tasks[idx].text}"`,
+          reply: ar
+            ? `تم تحديد المهمة #${idx + 1} كمكتملة: "${tasks[idx].text}"`
+            : `Marked task #${idx + 1} complete: "${tasks[idx].text}"`,
         };
       }
 
-      if (/^clear\s+tasks$/i.test(lower)) {
+      if (
+        /^clear\s+tasks$/i.test(lower) ||
+        /^(?:امسح|احذف)\s+(?:كل\s+|جميع\s+)?المهام$/.test(trimmed)
+      ) {
         saveTasks([]);
         return {
           skillId,
-          skillName: 'Quick Checklist',
+          skillName: ar ? 'قائمة المهام' : 'Quick Checklist',
           detail: 'cleared',
-          reply: 'Cleared your checklist.',
+          reply: ar ? 'تم مسح قائمة المهام.' : 'Cleared your checklist.',
         };
       }
 
-      if (/\b(my tasks|list tasks|show tasks|show todo|my checklist)\b/.test(lower)) {
+      if (
+        /\b(my tasks|list tasks|show tasks|show todo|my checklist)\b/.test(lower) ||
+        /(مهامي|قائمة المهام|اعرض المهام|اعرض مهامي)/.test(trimmed)
+      ) {
         if (!tasks.length) {
           return {
             skillId,
-            skillName: 'Quick Checklist',
+            skillName: ar ? 'قائمة المهام' : 'Quick Checklist',
             detail: '0 tasks',
-            reply: 'Your checklist is empty. Try: "Add task buy coffee beans".',
+            reply: ar
+              ? 'قائمة مهامك فارغة. جرب: "أضف مهمة شراء القهوة".'
+              : 'Your checklist is empty. Try: "Add task buy coffee beans".',
           };
         }
         return {
           skillId,
-          skillName: 'Quick Checklist',
+          skillName: ar ? 'قائمة المهام' : 'Quick Checklist',
           detail: `${tasks.length} task(s)`,
           reply: tasks
             .map((t, i) => `${i + 1}. [${t.done ? 'x' : ' '}] ${t.text}`)
@@ -756,7 +929,7 @@ export function createSkillEngine(storage = typeof localStorage !== 'undefined' 
 export function slugify(text) {
   return String(text || 'skill')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-+|-+$/g, '') || 'skill';
 }
 
