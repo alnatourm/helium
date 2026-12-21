@@ -1,4 +1,4 @@
-const CACHE_NAME = 'helium-ai-v2';
+const CACHE_NAME = 'helium-ai-v3';
 const APP_SHELL = [
   './',
   './index.html',

@@ -31,70 +31,106 @@ async function ensureLibrary() {
   return transformersModule;
 }
 
-async function loadModel({ modelId, device = 'wasm', dtype = 'q4' }) {
+async function loadModel({ modelId, device = 'auto', dtype = 'q4' }) {
   try {
     const { pipeline, InterruptableStoppingCriteria } = await ensureLibrary();
 
+    let requestedDevice = device;
+    if (device === 'auto') {
+      const hasWebGpu = typeof navigator !== 'undefined' && Boolean(navigator.gpu);
+      if (hasWebGpu) {
+        try {
+          const adapter = await navigator.gpu.requestAdapter();
+          requestedDevice = adapter ? 'webgpu' : 'wasm';
+        } catch {
+          requestedDevice = 'wasm';
+        }
+      } else {
+        requestedDevice = 'wasm';
+      }
+    }
+
     // Release previous model if switching
-    if (generator && (activeModelId !== modelId || activeDevice !== device || activeDtype !== dtype)) {
+    if (generator && (activeModelId !== modelId || activeDevice !== requestedDevice || activeDtype !== dtype)) {
       if (typeof generator.dispose === 'function') {
         await generator.dispose();
       }
       generator = null;
     }
 
-    if (generator && activeModelId === modelId) {
-      self.postMessage({ type: 'ready', modelId, device, dtype });
+    if (generator && activeModelId === modelId && activeDevice === requestedDevice && activeDtype === dtype) {
+      self.postMessage({ type: 'ready', modelId, device: activeDevice, dtype });
       return;
     }
 
+    const fileProgress = new Map();
+    const makeProgressCallback = () => (info) => {
+      if (info.status === 'progress' && info.file) {
+        fileProgress.set(info.file, {
+          loaded: info.loaded || 0,
+          total: info.total || 0,
+        });
+        let loaded = 0;
+        let total = 0;
+        for (const item of fileProgress.values()) {
+          loaded += item.loaded;
+          total += item.total;
+        }
+        const pct = total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 0;
+        self.postMessage({
+          type: 'progress',
+          file: info.file,
+          progress: pct,
+          loaded,
+          total,
+        });
+      } else if (info.status === 'ready') {
+        self.postMessage({
+          type: 'status',
+          status: 'initializing',
+          message: 'Initializing model weights…',
+        });
+      }
+    };
+
+    let usedDevice = requestedDevice;
     self.postMessage({
       type: 'status',
       status: 'downloading',
-      message: `Downloading ${modelId} (${dtype}, ${device.toUpperCase()})…`,
+      message: `Downloading ${modelId} (${dtype}, ${usedDevice.toUpperCase()})…`,
     });
 
-    const fileProgress = new Map();
-
-    generator = await pipeline('text-generation', modelId, {
-      device,
-      dtype,
-      progress_callback: (info) => {
-        if (info.status === 'progress' && info.file) {
-          fileProgress.set(info.file, {
-            loaded: info.loaded || 0,
-            total: info.total || 0,
-          });
-          let loaded = 0;
-          let total = 0;
-          for (const item of fileProgress.values()) {
-            loaded += item.loaded;
-            total += item.total;
-          }
-          const pct = total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 0;
-          self.postMessage({
-            type: 'progress',
-            file: info.file,
-            progress: pct,
-            loaded,
-            total,
-          });
-        } else if (info.status === 'ready') {
-          self.postMessage({
-            type: 'status',
-            status: 'initializing',
-            message: 'Initializing model weights…',
-          });
-        }
-      },
-    });
+    try {
+      generator = await pipeline('text-generation', modelId, {
+        device: usedDevice,
+        dtype,
+        progress_callback: makeProgressCallback(),
+      });
+    } catch (firstErr) {
+      // Automatic fallback from WebGPU to CPU WASM if GPU shaders/ops fail on device
+      if (usedDevice === 'webgpu') {
+        usedDevice = 'wasm';
+        self.postMessage({
+          type: 'status',
+          status: 'downloading',
+          message: 'WebGPU unavailable for this model — falling back to CPU (WASM)…',
+        });
+        generator = await pipeline('text-generation', modelId, {
+          device: usedDevice,
+          dtype,
+          progress_callback: makeProgressCallback(),
+        });
+      } else {
+        throw firstErr;
+      }
+    }
 
     activeModelId = modelId;
-    activeDevice = device;
+    activeDevice = usedDevice;
     activeDtype = dtype;
     stoppingCriteria = InterruptableStoppingCriteria ? new InterruptableStoppingCriteria() : null;
 
-    self.postMessage({ type: 'ready', modelId, device, dtype });
+    self.postMessage({ type: 'ready', modelId, device: usedDevice, dtype });
   } catch (err) {
     generator = null;
     activeModelId = null;
@@ -117,6 +153,16 @@ async function generate({ messages, maxNewTokens = 256, temperature = 0.4, reque
 
   const { TextStreamer } = transformersModule;
   if (stoppingCriteria) stoppingCriteria.reset();
+
+  // Disable Qwen3 hidden <think>...</think> tokens so mobile replies start much faster
+  const isQwen3 = typeof activeModelId === 'string' && /qwen3/i.test(activeModelId);
+  const preparedMessages = isQwen3
+    ? messages.map((m, idx) =>
+        idx === messages.length - 1 && m.role === 'user' && !m.content.includes('/no_think')
+          ? { ...m, content: `${m.content}\n/no_think` }
+          : m
+      )
+    : messages;
 
   const startedAt = performance.now();
   let tokenCount = 0;
@@ -142,14 +188,14 @@ async function generate({ messages, maxNewTokens = 256, temperature = 0.4, reque
       max_new_tokens: maxNewTokens,
       do_sample: temperature > 0,
       temperature: temperature > 0 ? temperature : undefined,
-      repetition_penalty: 1.08,
+      repetition_penalty: 1.05,
       streamer,
     };
     if (stoppingCriteria) {
       genOptions.stopping_criteria = stoppingCriteria;
     }
 
-    const output = await generator(messages, genOptions);
+    const output = await generator(preparedMessages, genOptions);
     const elapsedSec = Math.max((performance.now() - startedAt) / 1000, 0.001);
 
     let finalText = emittedText;
@@ -162,7 +208,7 @@ async function generate({ messages, maxNewTokens = 256, temperature = 0.4, reque
       }
     }
 
-    // Strip Qwen3 <think>...</think> blocks if present in very short replies so UI stays tidy
+    // Strip any leftover Qwen3 <think>...</think> blocks
     finalText = finalText.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 
     self.postMessage({

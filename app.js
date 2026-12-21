@@ -49,6 +49,7 @@ const state = {
   messages: [],
   selectedModelId: MODEL_PRESETS[1].id,
   loadedModelId: null,
+  loadedDevice: null,
   modelStatus: 'idle', // idle | loading | ready | error
   generating: false,
   activeRequestId: null,
@@ -424,7 +425,7 @@ function updateStatusUI(detailText) {
   els.topbarStatusDot.className = dotClass;
 
   if (state.modelStatus === 'ready') {
-    const dev = els.deviceSelect.value === 'webgpu' ? 'WebGPU' : 'CPU';
+    const dev = (state.loadedDevice || els.deviceSelect.value) === 'webgpu' ? 'WebGPU' : 'CPU';
     els.topbarStatusText.textContent = `${label} · ${dev}`;
     els.sidebarModelMeta.textContent = `Ready locally (${dev})`;
     els.composerHint.textContent = `Running ${label} locally in your browser (${dev}).`;
@@ -475,6 +476,7 @@ function ensureWorker() {
     } else if (msg.type === 'ready') {
       state.modelStatus = 'ready';
       state.loadedModelId = msg.modelId;
+      state.loadedDevice = msg.device;
       els.loadProgressFill.style.width = '100%';
       els.modelRuntimeStatus.textContent = `Loaded ${getModelLabel(msg.modelId)} (${msg.dtype}, ${msg.device.toUpperCase()}). Cached for offline use.`;
       setTimeout(() => {
@@ -506,6 +508,7 @@ function ensureWorker() {
     } else if (msg.type === 'unloaded') {
       state.modelStatus = 'idle';
       state.loadedModelId = null;
+      state.loadedDevice = null;
       els.loadProgressTrack.hidden = true;
       els.loadProgressFill.style.width = '0%';
       els.modelRuntimeStatus.textContent = 'Model unloaded from memory. Skills remain active.';

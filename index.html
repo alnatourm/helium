@@ -305,8 +305,9 @@
                   <div class="field">
                     <label for="device-select">Execution backend</label>
                     <select id="device-select" class="select">
-                      <option value="wasm" selected>CPU — WebAssembly (works everywhere)</option>
-                      <option value="webgpu">WebGPU (optional GPU speedup)</option>
+                      <option value="auto" selected>Auto (WebGPU GPU speedup if supported, else CPU)</option>
+                      <option value="webgpu">WebGPU (fastest on S24 Ultra / Chrome)</option>
+                      <option value="wasm">CPU — WebAssembly (works everywhere)</option>
                     </select>
                   </div>
                   <div class="field">
